@@ -146,10 +146,10 @@ async function tryAutoMatchClient(email, clients) {
     const match = matches.find(c => (c.email || '').toLowerCase() === email.toLowerCase());
     if (match?.clientId) {
       setVal('field-client', String(match.clientId));
-      await onClientChange(match.clientId, match.id);
+      await onClientChange(match.clientId, match);
     } else if (match) {
       // Contact exists but is temporary (no client yet) — still pre-select them
-      await onClientChange(null, match.id);
+      await onClientChange(null, match);
     }
     // Store the match result so the contact section can use it
     window._senderContact = match || null;
@@ -197,7 +197,7 @@ async function handleCreateContact() {
     const contact = await createContact({ firstName, lastName, email, clientId: clientId || null });
     window._senderContact = contact;
     // Refresh the contact dropdown and select the new contact
-    await onClientChange(clientId || null, contact.id);
+    await onClientChange(clientId || null, contact);
     btn.style.display = 'none';
     if (hint) { hint.textContent = '✓ Contact created in Gorelo'; hint.style.display = 'block'; }
   } catch (err) {
@@ -207,18 +207,30 @@ async function handleCreateContact() {
   }
 }
 
-async function onClientChange(clientId, preselectContactId) {
+// preselect: a contact object { id, name, ... } (preferred) or a bare contact id
+async function onClientChange(clientId, preselect) {
   const contactSel = document.getElementById('field-contact');
   contactSel.innerHTML = '<option value="">— Loading… —</option>';
+  const preId = preselect && typeof preselect === 'object' ? preselect.id : preselect;
 
+  let contacts = [];
   try {
-    const contacts = await getContacts(clientId || null);
-    populateSelect('field-contact', contacts, 'id', 'name', '', '— Select contact —');
-    if (preselectContactId) setVal('field-contact', String(preselectContactId));
+    contacts = await getContacts(clientId || null);
   } catch (err) {
     console.error('[Gorelo] getContacts error:', err);
-    contactSel.innerHTML = '<option value="">— Select contact —</option>';
   }
+
+  // The list is a single page and may not include the matched contact —
+  // make sure they are always present so they can be selected.
+  if (preId && !contacts.some(c => String(c.id) === String(preId))) {
+    const fallbackName = preselect && typeof preselect === 'object'
+      ? (preselect.name || preselect.email || `Contact #${preId}`)
+      : `Contact #${preId}`;
+    contacts = [{ id: preId, name: fallbackName }, ...contacts];
+  }
+
+  populateSelect('field-contact', contacts, 'id', 'name', '', '— Select contact —');
+  if (preId) setVal('field-contact', String(preId));
 }
 
 async function onGroupChange(groupId) {
